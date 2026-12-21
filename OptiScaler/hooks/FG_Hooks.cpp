@@ -11,6 +11,7 @@
 
 #include <inputs/FG/FSR3_Dx12_FG.h>
 #include <inputs/FG/FfxApi_Dx12_FG.h>
+#include <inputs/FG/Plugin_Inputs.h>
 
 #include <hudfix/Hudfix_Dx12.h>
 #include <resource_tracking/ResTrack_Dx12.h>
@@ -214,6 +215,23 @@ struct ResizeScope
     }
 };
 
+// Tells the plugin FG input before a resize and after it, declared before ResizeScope so the second call comes once
+// the FG mutex is released
+struct PluginResizeScope
+{
+    UINT width;
+    UINT height;
+    DXGI_FORMAT format;
+    HRESULT result = E_FAIL;
+
+    PluginResizeScope(UINT width, UINT height, DXGI_FORMAT format) : width(width), height(height), format(format)
+    {
+        PluginInputs::Resize(width, height, format, false, S_OK);
+    }
+
+    ~PluginResizeScope() { PluginInputs::Resize(width, height, format, true, result); }
+};
+
 static bool CheckForFGStatus()
 {
     // Need to check overlay menu parameter, goes to places it shouldn't go
@@ -274,6 +292,14 @@ static bool CheckForFGStatus()
     if (State::Instance().activeFgOutput == FGOutput::NoFG)
     {
         LOG_WARN("FGOutput doesn't have any FG active");
+        return false;
+    }
+
+    // A plugin FG input that can't serve this game gets no FG swapchain
+    if (State::Instance().activeFgInput == FGInput::Plugin &&
+        !PluginInputs::Available(PluginInputs::CreatingDx11() ? OptiFgApi_Dx11 : OptiFgApi_Dx12))
+    {
+        LOG_WARN("Plugin FG input not available: {}", PluginInputs::Why());
         return false;
     }
 
@@ -1228,6 +1254,8 @@ HRESULT FGHooks::hkResizeBuffers(IDXGISwapChain* This, UINT BufferCount, UINT Wi
 
     State::Instance().SCLastFlags = SwapChainFlags;
 
+    // The plugin FG input lets go of the buffers first, and hears of the result once the FG mutex is released
+    PluginResizeScope pluginResize(Width, Height, NewFormat);
     ResizeScope lg(fgDx12, 6677);
 
     if (fg != nullptr && fg->IsActive())
@@ -1245,6 +1273,7 @@ HRESULT FGHooks::hkResizeBuffers(IDXGISwapChain* This, UINT BufferCount, UINT Wi
         result = o_FGSCResizeBuffers(This, BufferCount, Width, Height, NewFormat, SwapChainFlags);
     }
 
+    pluginResize.result = result;
     _skipResize1 = false;
 
     LOG_DEBUG("Result: {:X}, Caller: {}", (UINT) result, Util::WhoIsTheCaller(_ReturnAddress()));
@@ -1431,6 +1460,8 @@ HRESULT FGHooks::hkResizeBuffers1(IDXGISwapChain3* This, UINT BufferCount, UINT 
     if (auto flipMeter = dynamic_cast<FlipMeterFG_Dx12*>(fgDx12); flipMeter != nullptr)
         flipMeter->FlushPresenter();
 
+    // The plugin FG input lets go of the buffers first, and hears of the result once the FG mutex is released
+    PluginResizeScope pluginResize(Width, Height, Format);
     ResizeScope lg(fgDx12, 6678);
 
     if (fg != nullptr && fg->IsActive())
@@ -1464,6 +1495,7 @@ HRESULT FGHooks::hkResizeBuffers1(IDXGISwapChain3* This, UINT BufferCount, UINT 
         _skipResize = false;
     }
 
+    pluginResize.result = result;
     LOG_DEBUG("Result: {:X}, Caller: {}", (UINT) result, Util::WhoIsTheCaller(_ReturnAddress()));
 
     if (result == S_OK)
@@ -1641,6 +1673,9 @@ HRESULT FGHooks::FGPresent(IDXGISwapChain* This, UINT SyncInterval, UINT Flags,
 
         IUnknown* device = state.currentD3D12Device ? state.currentD3D12Device : (IUnknown*) state.currentD3D11Device;
         InputCommon::mark_present_start(device);
+
+        // The plugin FG input tags this present's frame, before the FG output dispatches it below
+        PluginInputs::Frame(This);
     }
 
     IFGFeature* fg = state.currentFG;
@@ -1653,13 +1688,24 @@ HRESULT FGHooks::FGPresent(IDXGISwapChain* This, UINT SyncInterval, UINT Flags,
 
             if (state.swapchainInteropApi == SwapchainInteropApi::Dx11wDx12 && state.currentD3D11Device != nullptr)
             {
-                ID3D11DeviceContext* context = nullptr;
-                state.currentD3D11Device->GetImmediateContext(&context);
+                // A D3D11 feature is timed on the game's immediate context. The plugin FG input's upscaler is a D3D12
+                // feature on the interop device, timed on the queue the plugin runs it on: the context taken for its
+                // queue crashed in D3D11 (GetTimestampFrequency landed in a context method)
+                if (currentFeature->Api() == API::DX11 || currentFeature->IsWithDx12())
+                {
+                    ID3D11DeviceContext* context = nullptr;
+                    state.currentD3D11Device->GetImmediateContext(&context);
 
-                if (upscalerTimeOpt = currentFeature->ReadUpscalerTime(context); upscalerTimeOpt.has_value())
-                    currentFeature->ReadDetailedGpuTimes(context, state.detailedGpuTimes);
+                    if (upscalerTimeOpt = currentFeature->ReadUpscalerTime(context); upscalerTimeOpt.has_value())
+                        currentFeature->ReadDetailedGpuTimes(context, state.detailedGpuTimes);
 
-                context->Release();
+                    context->Release();
+                }
+                else if (auto pluginQueue = PluginInputs::Queue(); pluginQueue != nullptr)
+                {
+                    if (upscalerTimeOpt = currentFeature->ReadUpscalerTime(pluginQueue); upscalerTimeOpt.has_value())
+                        currentFeature->ReadDetailedGpuTimes(pluginQueue, state.detailedGpuTimes);
+                }
             }
             else if (state.swapchainInteropApi == SwapchainInteropApi::None && currentCommandQueue != nullptr)
             {
@@ -1788,6 +1834,9 @@ HRESULT FGHooks::FGPresent(IDXGISwapChain* This, UINT SyncInterval, UINT Flags,
 
     if (gameQueue != nullptr)
         InputCommon::fg_game_present(gameQueue, true, frameMultiplier);
+
+    if (willPresent)
+        PluginInputs::Presented(result);
 
     // How many frames XeFG sends to its presenter for the batch it marked in this present
     if (xefgContext != nullptr && XeFGProxy::GetLastPresentStatus() != nullptr)
@@ -1957,6 +2006,9 @@ void FGHooks::ReleaseFGSwapchain(IUnknown* swapchain, FGSwapchainRelease mode)
     {
         flipMeter->StopPresenter();
     }
+
+    // Before the queue drains: the plugin FG input's work on it is part of what the wait covers
+    PluginInputs::Detach(OptiFgDetach_SwapchainReleased);
 
     if (currentCommandQueue != nullptr && resizeFence != nullptr && resizeFenceEvent != nullptr)
     {

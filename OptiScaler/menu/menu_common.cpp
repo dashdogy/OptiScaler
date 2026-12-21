@@ -2,6 +2,8 @@
 #include "menu_common.h"
 #include "PresentRateMeter.h"
 #include <inputs/FG/XeFG_Inputs_Dx12.h>
+#include <inputs/FG/Plugin_Inputs.h>
+#include <inputs/FG/PluginOutput.h>
 
 #include "input/input_system.h"
 
@@ -4784,12 +4786,24 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         { FGInput::FSRFG30, "FSR 3.0 FG",
             "Can be used with any FG Output\n\nRequires enabling FSR-FG in game settings\nSupports HUDless out of the box" },
         { FGInput::XeFG, "XeFG",
-            "Can be used with any FG Output\n\nRequires enabling XeSS-FG in game settings\nSupports HUDless out of the box" }
+            "Can be used with any FG Output\n\nRequires enabling XeSS-FG in game settings\nSupports HUDless out of the box" },
+        { FGInput::Plugin, "Plugin",
+            "Depth and motion vectors from a plugin, for games without an upscaler\n\nCan be used with any FG Output\nNo HUDless" }
     };
 
     // clang-format on
 
     auto constexpr nvngxInputIndex = (uint32_t) FGInput::NvngxFG;
+
+    // Plugin input requirements. A plugin that can't serve this game only says why, the selection stays.
+    auto constexpr pluginInputIndex = (uint32_t) FGInput::Plugin;
+    const auto pluginInputs = CustomProviders::List(CustomProviders::Kind::FgInput);
+    if (!pluginInputs.empty())
+        inputOptions[pluginInputIndex].label = std::format("Plugin ({})", config->CustomFGInput.value_or(pluginInputs[0]));
+    if (const auto why = PluginInputs::Why(); !why.empty() && state.activeFgInput == FGInput::Plugin)
+        inputOptions[pluginInputIndex].tooltip += "\n\n" + why;
+    inputOptions[pluginInputIndex].set_disabled(pluginInputs.empty(), "No plugin FG input is registered");
+    inputOptions[pluginInputIndex].set_disabled(state.swapchainApi == API::Vulkan, "Unsupported API");
 
     // XeFG input requirements
     auto constexpr xefgInputIndex = (uint32_t) FGInput::XeFG;
@@ -4895,7 +4909,9 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
 
     // Unsupported FG output selected
     const auto currentOutputIndex = (uint32_t) state.activeFgOutput;
-    if (config->FGOutput != FGOutput::NoFG && outputOptions[currentOutputIndex].disabled &&
+    const bool presentOnly =
+        PluginOutput::PresentOnly(state.activeFgInput, state.activeFgOutput, state.pluginWithoutFg);
+    if (!presentOnly && config->FGOutput != FGOutput::NoFG && outputOptions[currentOutputIndex].disabled &&
         state.activeFgOutput == config->FGOutput)
     {
         LOG_WARN("Resetting FGOutput to NoFG: {}", outputOptions[currentOutputIndex].label);
@@ -5211,14 +5227,10 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         (replaceFgOutputWithNvngx || showNvngxFgDowndown) && !nvngxLive &&
         (state.activeFgNvngx != config->FGNvngxReplacement.value_or_default() ||
          (state.activeFgNvngx == FGNvngxReplacement::Custom && !isActiveCustomFg(state.activeFgNvngxCustom)));
-    // XeFG input to XeFG output runs without OptiScaler's FG output
-    auto configFgOutput = config->FGOutput.value_or_default();
-
-    if (config->FGInput.value_or_default() == FGInput::XeFG && configFgOutput == FGOutput::XeFG)
-        configFgOutput = FGOutput::NoFG;
 
     state.fgSettingsChanged =
-        state.activeFgOutput != configFgOutput || state.activeFgInput != config->FGInput.value_or_default() ||
+        PluginOutput::RouteChanged(state.activeFgInput, state.activeFgOutput, state.pluginWithoutFg,
+                                   config->FGInput.value_or_default(), config->FGOutput.value_or_default()) ||
         nvngxFgChanged || _stricmp(state.activeFsrFgProvider.c_str(), config->FSRFGProvider.value_or("").c_str()) != 0;
 
     if (state.fgSettingsChanged)
@@ -5239,8 +5251,10 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
     }
 
     // One FG status for every input and output pair, Reprojection shows its own
-    if ((state.activeFgOutput != FGOutput::NoFG && state.activeFgOutput != FGOutput::Reprojection) ||
-        state.activeFgInput == FGInput::NvngxFG)
+    if (presentOnly)
+        ImGui::TextDisabled("Plugin input selected. Frame generation is off.");
+    else if ((state.activeFgOutput != FGOutput::NoFG && state.activeFgOutput != FGOutput::Reprojection) ||
+             state.activeFgInput == FGInput::NvngxFG)
     {
         RenderFGStatus(state, config);
     }
@@ -5317,7 +5331,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         ImGui::EndDisabled();
     }
 
-    auto fgOutput = state.CurrentFG();
+    auto fgOutput = presentOnly ? nullptr : state.CurrentFG();
     if (state.activeFgOutput != FGOutput::NoFG && state.activeFgInput != FGInput::NoFG &&
         state.activeFgInput != FGInput::NvngxFG && fgOutput)
     {
@@ -5367,7 +5381,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
     const bool showHudCutoff =
         nvngxInput || state.activeFgNvngx != FGNvngxReplacement::None || state.activeFgOutput == FGOutput::FSRFG;
 
-    if (outputSettings || nvngxInput || showHudCutoff)
+    if (!presentOnly && (outputSettings || nvngxInput || showHudCutoff))
     {
         if (auto ch = ScopedCollapsingHeader("Advanced FG Settings"); ch.IsHeaderOpen())
         {
@@ -5928,6 +5942,7 @@ void MenuCommon::RenderFrameGenerationRuntimeSettings(RenderMenuContext& ctx)
 
     // XeFG controls
     if (ScopedCard::Shows("fg_xefg") && state.activeFgOutput == FGOutput::XeFG &&
+        !PluginOutput::PresentOnly(state.activeFgInput, state.activeFgOutput, state.pluginWithoutFg) &&
         state.activeFgInput != FGInput::NoFG && state.currentFGSwapchain != nullptr && XeFGProxy::InitXeFG() &&
         fgOutput)
     {

@@ -13,9 +13,11 @@
 
 #include "detours/detours.h"
 
+#include <atomic>
 #include <filesystem>
 #include <list>
 #include <vulkan/vulkan.h>
+#include <inputs/LegacyVulkan.h>
 
 inline const char* project_id_override = "24480451-f00d-face-1304-0308dabad187";
 constexpr unsigned long long app_id_override = 0x24480451;
@@ -593,6 +595,9 @@ class NVNGXProxy
 {
   private:
     inline static NvngxModule _module;
+    // Discovery can run before NGX initialization. Publish only the runtime's
+    // own resolved entry, never a custom provider or a partly loaded table.
+    inline static std::atomic<PFN_VULKAN_RequiredExtensions> _legacyRequirements { nullptr };
 
     // std::map so the pointers handed out stay valid
     inline static std::map<std::string, CustomNgxModule> _customModules;
@@ -825,6 +830,9 @@ class NVNGXProxy
             HookNgxApi(_module.dll);
 
             _module.LoadExports();
+            const auto query = LegacyVulkan::OwnedQuery(_module.VULKAN_RequiredExtensions, _module.dll, dllModule,
+                                                        nvngxModule != nullptr);
+            _legacyRequirements.store(query, std::memory_order_release);
         }
     }
 
@@ -899,6 +907,11 @@ class NVNGXProxy
             Config::Instance()->LogLevel < 2 ? NVSDK_NGX_LOGGING_LEVEL_VERBOSE : NVSDK_NGX_LOGGING_LEVEL_ON;
         fcInfo->LoggingInfo.LoggingCallback = LogCallback;
         fcInfo->LoggingInfo.DisableOtherLoggingSinks = true;
+    }
+
+    static PFN_VULKAN_RequiredExtensions LegacyRequirements()
+    {
+        return _legacyRequirements.load(std::memory_order_acquire);
     }
 
     static HMODULE NVNGXModule() { return _module.dll; }

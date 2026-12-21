@@ -71,6 +71,15 @@ class IFGFeature
     std::optional<UINT> _interpolationTop[BUFFER_COUNT];
     UINT _reset[BUFFER_COUNT] = {};
 
+    // Camera motion and projection from inputs that have them, row major for row vectors, cleared each new frame.
+    // Outputs without them derive what they need from the camera values above.
+    float _clipToPrevClip[BUFFER_COUNT][16] {};
+    float _prevClipToClip[BUFFER_COUNT][16] {};
+    bool _cameraMotionKnown[BUFFER_COUNT] {};
+    float _viewToClip[BUFFER_COUNT][16] {};
+    float _clipToView[BUFFER_COUNT][16] {};
+    bool _projectionKnown[BUFFER_COUNT] {};
+
     UINT64 _frameCount = 0;
     bool _allowLowerFrameId = false;
     UINT64 _lastDispatchedFrame = 0;
@@ -184,6 +193,10 @@ class IFGFeature
     static uint32_t PublishRenderedCamera(const float cameraPosition[3], const float cameraUp[3],
                                           const float cameraRight[3], const float cameraForward[3], bool live = false);
 
+    // Clip space of this frame to the previous one's and back, row major for row vectors
+    void SetCameraMotion(const float clipToPrevClip[16], const float prevClipToClip[16], int index = -1);
+    // The input's own projection and its inverse, row major for row vectors
+    void SetProjection(const float viewToClip[16], const float clipToView[16], int index = -1);
     void SetFrameTimeDelta(double delta, int index = -1);
     void SetReset(UINT reset, int index = -1);
     void SetInterpolationRect(UINT64 width, UINT height, int index = -1);

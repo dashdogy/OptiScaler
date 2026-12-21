@@ -33,10 +33,12 @@ enum class Kind : uint32_t
     Dlss,
     Dlssg,
     Dlssd,
+    FgInput,
     Count
 };
 
 static_assert((uint32_t) Kind::Dlssd == OptiProvider_Dlssd);
+static_assert((uint32_t) Kind::FgInput == OptiProvider_FgInput);
 
 struct KindInfo
 {
@@ -58,6 +60,8 @@ inline const KindInfo& Info(Kind kind)
         { L"dlss", { L"nvngx.dll" } },
         { L"dlssg", { L"nvngx_dlssg.dll" }, { "NVSDK_NGX_D3D12_Init", "NVSDK_NGX_VULKAN_Init" } },
         { L"dlssd", { L"nvngx_dlssd.dll" } },
+        // A plugin FG input, the OptiFgInput_* functions (plugin_sdk/optiscaler_plugin.h)
+        { L"fg_input", { nullptr } },
     };
 
     return infos[(size_t) kind];

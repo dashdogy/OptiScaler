@@ -111,6 +111,7 @@ enum class ApiUpscalerInput
     FSR2_TinyTina,
     FSR3_DX12,
     None,
+    Plugin_DX12, // a plugin FG input's own textures (OptiFgAttach::upscale)
 };
 
 enum class SharpenShader
