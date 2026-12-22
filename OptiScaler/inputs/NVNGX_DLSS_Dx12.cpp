@@ -6,6 +6,7 @@
 #include "NVNGX_Parameter.h"
 #include "proxies/Nvngx_Proxy.h"
 #include "upscalers/UpscalerInstances.h"
+#include <framegen/live/LiveSwitch.h>
 
 #include <upscalers/FeatureProvider_Dx12.h>
 #include "upscalers/dlss/DLSSFeature_Dx12.h"
@@ -931,7 +932,7 @@ NVSDK_NGX_API NVSDK_NGX_Result NVSDK_NGX_D3D12_GetFeatureRequirements(
     const bool isFG = FeatureDiscoveryInfo->FeatureID == NVSDK_NGX_Feature_FrameGeneration;
     // NVIDIA's DLSSG answers for itself below
     const bool dlssgAdjacent = (Nvngx_FG::isDx12Available() && Nvngx_FG::ActiveType() != FGNvngxReplacement::None) ||
-                               State::Instance().activeFgInput == FGInput::DLSSG;
+                               LiveSwitch::Offers(FGInput::DLSSG);
 
     if (isUpscaling || (isFG && dlssgAdjacent))
     {

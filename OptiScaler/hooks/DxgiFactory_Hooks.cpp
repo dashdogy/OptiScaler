@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DxgiFactory_Hooks.h"
+#include <framegen/live/LiveSwitch.h>
 
 #include "D3D11_Hooks.h"
 #include "D3D12_Hooks.h"
@@ -769,7 +770,7 @@ HRESULT DxgiFactoryHooks::CreateSwapChain(IDXGIFactory* realFactory, IUnknown* p
                 ((State::Instance().activeFgInput == FGInput::Upscaler &&
                   State::Instance().activeFgOutput != FGOutput::NoFG &&
                   State::Instance().activeFgInput != FGInput::NvngxFG) ||
-                 PluginInputs::InteropWanted()) &&
+                 PluginInputs::InteropWanted() || LiveSwitch::WantsInterop()) &&
                 !FGHooks::IsOtherWindowThanFG(localDesc.OutputWindow))
             {
                 auto hiddenHwnd = CreateHiddenSwapchainWindow();
@@ -832,7 +833,10 @@ HRESULT DxgiFactoryHooks::CreateSwapChain(IDXGIFactory* realFactory, IUnknown* p
                     {
                         State::Instance().currentSwapchainDesc = fgDesc;
                         State::Instance().currentRealSwapchain = realDx11SwapChain;
-                        State::Instance().currentFGSwapchain = fgSwapChain4;
+                        // The live swapchain's FG output is the one behind it
+                        if (!LiveSwitch::Owns(fgSwapChain4))
+                            State::Instance().currentFGSwapchain = fgSwapChain4;
+
                         State::Instance().currentD3D11Device = device;
                         State::Instance().currentD3D12Device = WithDx12::GetD3D12Device();
                         State::Instance().currentCommandQueue = WithDx12::GetD3D12CommandQueue();
@@ -1240,7 +1244,7 @@ HRESULT DxgiFactoryHooks::CreateSwapChainForHwnd(IDXGIFactory2* realFactory, IUn
                 ((State::Instance().activeFgInput == FGInput::Upscaler &&
                   State::Instance().activeFgOutput != FGOutput::NoFG &&
                   State::Instance().activeFgInput != FGInput::NvngxFG) ||
-                 PluginInputs::InteropWanted()) &&
+                 PluginInputs::InteropWanted() || LiveSwitch::WantsInterop()) &&
                 !FGHooks::IsOtherWindowThanFG(hWnd))
             {
                 // For dx11 swapchain
@@ -1310,7 +1314,10 @@ HRESULT DxgiFactoryHooks::CreateSwapChainForHwnd(IDXGIFactory2* realFactory, IUn
                         ((IDXGISwapChain*) fgSwapChain4)->GetDesc(&State::Instance().currentSwapchainDesc);
                         State::Instance().currentSwapchainDesc.OutputWindow = hWnd;
                         State::Instance().currentRealSwapchain = realDx11SwapChain1;
-                        State::Instance().currentFGSwapchain = fgSwapChain4;
+                        // The live swapchain's FG output is the one behind it
+                        if (!LiveSwitch::Owns(fgSwapChain4))
+                            State::Instance().currentFGSwapchain = fgSwapChain4;
+
                         State::Instance().currentD3D11Device = device;
                         State::Instance().currentD3D12Device = WithDx12::GetD3D12Device();
                         State::Instance().currentCommandQueue = WithDx12::GetD3D12CommandQueue();

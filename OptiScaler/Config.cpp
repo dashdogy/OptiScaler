@@ -6,6 +6,7 @@
 
 #include "nvapi/fakenvapi.h"
 #include <misc/IdentifyGpu.h>
+#include <framegen/live/LiveSwitch.h>
 
 #include <SimpleIni.h>
 
@@ -141,6 +142,7 @@ bool Config::Reload(std::filesystem::path iniPath)
             FGHudlessValidNow.set_from_config(readBool("FrameGen", "HudlessValidNow"));
             FGOnlyAcceptFirstHudless.set_from_config(readBool("FrameGen", "OnlyAcceptFirstHudless"));
             FGPreserveSwapChain.set_from_config(readBool("FrameGen", "PreserveSwapChain"));
+            FGLiveSwitching.set_from_config(readBool("FrameGen", "LiveSwitching"));
             FGSkipResizeBuffers.set_from_config(readBool("FrameGen", "SkipResizeBuffers"));
             FGModifyBufferState.set_from_config(readBool("FrameGen", "ModifyBufferState"));
             FGModifySCIndex.set_from_config(readBool("FrameGen", "ModifySCIndex"));
@@ -1503,6 +1505,8 @@ bool Config::SaveIni()
                      GetBoolValue(Instance()->FGOnlyAcceptFirstHudless.value_for_config()).c_str());
         ini.SetValue("FrameGen", "PreserveSwapChain",
                      GetBoolValue(Instance()->FGPreserveSwapChain.value_for_config()).c_str());
+        ini.SetValue("FrameGen", "LiveSwitching",
+                     GetBoolValue(Instance()->FGLiveSwitching.value_for_config()).c_str());
         ini.SetValue("FrameGen", "SkipResizeBuffers",
                      GetBoolValue(Instance()->FGSkipResizeBuffers.value_for_config()).c_str());
         ini.SetValue("FrameGen", "ModifyBufferState",
@@ -2365,6 +2369,10 @@ bool Config::FGFollowsGame() const { return !FGEnabled.has_value() && FGCanFollo
 
 bool Config::IsFGEnabled() const
 {
+    // Held off until the live switch is done
+    if (LiveSwitch::Holding())
+        return false;
+
     // Force DMFG overrides the FG mode
     if (FGDLSSGForceDMFG.value_or_default() && State::Instance().activeFgOutput == FGOutput::DLSSG)
         return true;

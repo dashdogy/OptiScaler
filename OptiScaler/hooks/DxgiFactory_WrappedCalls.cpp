@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "DxgiFactory_WrappedCalls.h"
+#include <framegen/live/LiveSwitch.h>
 
 #include "FG_Hooks.h"
 #include "DxgiFactory_Hooks.h"
@@ -30,7 +31,7 @@ static bool ShouldCreateDx11wDx12Swapchain()
     return (State::Instance().activeFgInput == FGInput::Upscaler &&
             State::Instance().activeFgOutput != FGOutput::NoFG &&
             State::Instance().activeFgInput != FGInput::NvngxFG) ||
-           PluginInputs::InteropWanted();
+           PluginInputs::InteropWanted() || LiveSwitch::WantsInterop();
 }
 
 HRESULT DxgiFactoryWrappedCalls::CreateSwapChain(IDXGIFactory* realFactory, WrappedIDXGIFactory7* wrappedFactory,
@@ -262,7 +263,10 @@ HRESULT DxgiFactoryWrappedCalls::CreateSwapChain(IDXGIFactory* realFactory, Wrap
                     {
                         State::Instance().currentSwapchainDesc = fgDesc;
                         State::Instance().currentRealSwapchain = realDx11SwapChain;
-                        State::Instance().currentFGSwapchain = fgSwapChain4;
+                        // The live swapchain's FG output is the one behind it
+                        if (!LiveSwitch::Owns(fgSwapChain4))
+                            State::Instance().currentFGSwapchain = fgSwapChain4;
+
                         State::Instance().currentD3D11Device = device;
                         State::Instance().currentD3D12Device = WithDx12::GetD3D12Device();
                         State::Instance().currentCommandQueue = WithDx12::GetD3D12CommandQueue();
@@ -680,7 +684,10 @@ HRESULT DxgiFactoryWrappedCalls::CreateSwapChainForHwnd(IDXGIFactory2* realFacto
                         ((IDXGISwapChain*) fgSwapChain4)->GetDesc(&State::Instance().currentSwapchainDesc);
                         State::Instance().currentSwapchainDesc.OutputWindow = hWnd;
                         State::Instance().currentRealSwapchain = realDx11SwapChain1;
-                        State::Instance().currentFGSwapchain = fgSwapChain4;
+                        // The live swapchain's FG output is the one behind it
+                        if (!LiveSwitch::Owns(fgSwapChain4))
+                            State::Instance().currentFGSwapchain = fgSwapChain4;
+
                         State::Instance().currentD3D11Device = device;
                         State::Instance().currentD3D12Device = WithDx12::GetD3D12Device();
                         State::Instance().currentCommandQueue = WithDx12::GetD3D12CommandQueue();

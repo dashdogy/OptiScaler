@@ -1,6 +1,7 @@
 #include <pch.h>
 
 #include "Streamline_Hooks.h"
+#include <framegen/live/LiveSwitch.h>
 #include "Vulkan_Hooks.h"
 #include "DlssgOwnership.h"
 
@@ -363,7 +364,7 @@ sl::Result StreamlineHooks::hkslInit(const sl::Preferences& pref, uint64_t sdkVe
         }
     }
 
-    if (State::Instance().activeFgInput == FGInput::DLSSG || State::Instance().activeFgOutput == FGOutput::DLSSG)
+    if (LiveSwitch::Offers(FGInput::DLSSG) || State::Instance().activeFgOutput == FGOutput::DLSSG)
     {
         std::vector<sl::Feature> localFeaturesToLoad(pref.featuresToLoad, pref.featuresToLoad + pref.numFeaturesToLoad);
         std::erase(localFeaturesToLoad, sl::kFeatureDLSS_G);
@@ -1295,7 +1296,7 @@ bool StreamlineHooks::hkdlssg_slOnPluginLoad(sl::param::IParameters* params, con
 
     bool shouldSpoofArch =
         Config::Instance()->StreamlineSpoofing.value_or_default() &&
-        (State::Instance().activeFgInput == FGInput::NvngxFG || State::Instance().activeFgInput == FGInput::DLSSG);
+        (State::Instance().activeFgInput == FGInput::NvngxFG || LiveSwitch::Offers(FGInput::DLSSG));
 
     uint32_t currentArch = 0;
     if (shouldSpoofArch)
@@ -1321,7 +1322,7 @@ bool StreamlineHooks::hkdlssg_slOnPluginLoad(sl::param::IParameters* params, con
     }
 
     // Kill the DLSSG streamline swapchain hooks
-    if (State::Instance().activeFgInput == FGInput::DLSSG || State::Instance().activeFgOutput == FGOutput::DLSSG)
+    if (LiveSwitch::Offers(FGInput::DLSSG) || State::Instance().activeFgOutput == FGOutput::DLSSG)
     {
         if (configJson.contains("/hooks"_json_pointer))
             configJson["hooks"].clear();
@@ -1345,7 +1346,7 @@ bool StreamlineHooks::hkdlssg_slOnPluginLoad(sl::param::IParameters* params, con
             configJson["external"]["vk"]["device"]["1.3_features"].clear();
     }
 
-    if (State::Instance().activeFgInput == FGInput::DLSSG || State::Instance().activeFgInput == FGInput::NvngxFG)
+    if (LiveSwitch::Offers(FGInput::DLSSG) || State::Instance().activeFgInput == FGInput::NvngxFG)
     {
         if (configJson.contains("/vsync/supported"_json_pointer))
             configJson["vsync"]["supported"] = true; // disable eVSyncOffRequired
@@ -2096,7 +2097,7 @@ void* StreamlineHooks::hkreflex_slGetPluginFunction(PFN_slGetPluginFunction orig
     // the overlap on when the game loads Streamline, it changes nothing otherwise.
     if (strcmp(functionName, "slReflexSetMarker") == 0 &&
         (State::Instance().gameQuirks & GameQuirk::FixSlSimulationMarkers ||
-         State::Instance().activeFgInput == FGInput::DLSSG ||
+         LiveSwitch::Offers(FGInput::DLSSG) ||
          (State::Instance().activeFgInput == FGInput::NvngxFG && FGOverlap::Mode() != FGOverlapMode::Off)))
     {
         o_slPCLSetMarker = (decltype(&slPCLSetMarker)) original(functionName);
@@ -2251,7 +2252,7 @@ void* StreamlineHooks::hkpcl_slGetPluginFunction(PFN_slGetPluginFunction origina
     // the overlap on when the game loads Streamline, it changes nothing otherwise.
     if (strcmp(functionName, "slPCLSetMarker") == 0 &&
         (State::Instance().gameQuirks & GameQuirk::FixSlSimulationMarkers ||
-         State::Instance().activeFgInput == FGInput::DLSSG ||
+         LiveSwitch::Offers(FGInput::DLSSG) ||
          (State::Instance().activeFgInput == FGInput::NvngxFG && FGOverlap::Mode() != FGOverlapMode::Off)))
     {
         o_slPCLSetMarker = (decltype(&slPCLSetMarker)) original(functionName);
@@ -2583,8 +2584,7 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                 if (o_slEvaluateFeature != nullptr)
                     DetourAttach(&(PVOID&) o_slEvaluateFeature, hkslEvaluateFeature);
 
-                if (State::Instance().activeFgInput == FGInput::NvngxFG ||
-                    State::Instance().activeFgInput == FGInput::DLSSG)
+                if (State::Instance().activeFgInput == FGInput::NvngxFG || LiveSwitch::Offers(FGInput::DLSSG))
                 {
                     if (o_slSetTag != nullptr)
                         DetourAttach(&(PVOID&) o_slSetTag, hkslSetTag);
@@ -2599,7 +2599,7 @@ void StreamlineHooks::hookInterposer(HMODULE slInterposer)
                 if (o_slUpgradeInterface != nullptr)
                     DetourAttach(&(PVOID&) o_slUpgradeInterface, hkslUpgradeInterface);
 
-                if (State::Instance().activeFgInput == FGInput::DLSSG)
+                if (LiveSwitch::Offers(FGInput::DLSSG))
                 {
                     if (o_slIsFeatureSupported != nullptr)
                         DetourAttach(&(PVOID&) o_slIsFeatureSupported, hkslIsFeatureSupported);

@@ -4,6 +4,7 @@
 
 #include "Util.h"
 #include "Config.h"
+#include <framegen/live/LiveSwitch.h>
 
 #include "resource.h"
 #include "NVNGX_Parameter.h"
@@ -210,6 +211,16 @@ static std::optional<float> GetQualityOverrideRatioFfx(const uint32_t input)
     return output;
 }
 
+// Swapchain and FG calls of the game that go to the FSR FG input. With live switching the input in use can be another
+// one than when the game made its contexts: ours stay ours, FFX's stay FFX's until the game makes new ones.
+static bool ToFsrFgInput(const ffxContext* context)
+{
+    if (LiveSwitch::Enabled() && context != nullptr && *context != nullptr)
+        return ffxIsOwnContext_Dx12FG(context);
+
+    return State::Instance().activeFgInput == FGInput::FSRFG;
+}
+
 ffxReturnCode_t ffxCreateContext_Dx12(ffxContext* context, ffxCreateContextDescHeader* desc,
                                       const ffxAllocationCallbacks* memCb)
 {
@@ -368,7 +379,7 @@ ffxReturnCode_t ffxDestroyContext_Dx12(ffxContext* context, const ffxAllocationC
         return FFX_API_RETURN_OK;
     }
 
-    if (State::Instance().activeFgInput == FGInput::FSRFG && !upscalerContext)
+    if (ToFsrFgInput(context) && !upscalerContext)
     {
         auto result = ffxDestroyContext_Dx12FG(context, memCb);
 
@@ -393,7 +404,7 @@ ffxReturnCode_t ffxConfigure_Dx12(ffxContext* context, ffxConfigureDescHeader* d
     {
         ffxReturnCode_t result = PASSTHRU_RETURN_CODE;
 
-        if (State::Instance().activeFgInput == FGInput::FSRFG)
+        if (ToFsrFgInput(context))
             result = ffxConfigure_Dx12FG(context, desc);
 
         if (result == PASSTHRU_RETURN_CODE)
@@ -442,7 +453,7 @@ ffxReturnCode_t ffxQuery_Dx12(ffxContext* context, ffxQueryDescHeader* desc)
     {
         ffxReturnCode_t result = PASSTHRU_RETURN_CODE;
 
-        if (State::Instance().activeFgInput == FGInput::FSRFG)
+        if (ToFsrFgInput(context))
             result = ffxQuery_Dx12FG(context, desc);
 
         if (result == PASSTHRU_RETURN_CODE)
@@ -596,7 +607,7 @@ ffxReturnCode_t ffxDispatch_Dx12(ffxContext* context, ffxDispatchDescHeader* des
     {
         ffxReturnCode_t result = PASSTHRU_RETURN_CODE;
 
-        if (State::Instance().activeFgInput == FGInput::FSRFG)
+        if (ToFsrFgInput(context))
             result = ffxDispatch_Dx12FG(context, desc);
 
         if (result == PASSTHRU_RETURN_CODE)

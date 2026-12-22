@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "Logger.h"
 #include "resource.h"
+#include <framegen/live/LiveSwitch.h>
 #include "DllNames.h"
 #include "BuildInfo.h"
 #include "misc/GameConfigs.h"
@@ -1871,6 +1872,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         State::Instance().activeFgNvngxCustom = State::Instance().fgNvngxCustom;
         State::Instance().activeFsrFgProvider = Config::Instance()->FSRFGProvider.value_or("");
 
+        // Before the outputs that stand in for none, a live switch picks those itself
+        LiveSwitch::Init();
+
         // The plugin FG input runs without frame generation too (its upscaler, as the standalone mod's FG off): with
         // no FG output its frames are presented through XeFG's swapchain with generation held off (Plugin_Inputs Apply)
         if (State::Instance().activeFgOutput == FGOutput::NoFG && State::Instance().activeFgInput == FGInput::Plugin)
@@ -1880,9 +1884,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             State::Instance().pluginWithoutFg = true;
         }
 
-        // Ensure valid FG configuration
+        // Ensure valid FG configuration. With live switching the input waits for an output.
         if (State::Instance().activeFgOutput == FGOutput::NoFG && State::Instance().activeFgInput != FGInput::NoFG &&
-            State::Instance().activeFgInput != FGInput::NvngxFG)
+            State::Instance().activeFgInput != FGInput::NvngxFG && !LiveSwitch::Enabled())
         {
             spdlog::warn("FG Input {} without an FG Output, using none",
                          magic_enum::enum_name(State::Instance().activeFgInput));

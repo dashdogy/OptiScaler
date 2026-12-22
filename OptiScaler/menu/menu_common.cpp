@@ -21,6 +21,7 @@
 #include <proxies/Streamline_Proxy.h>
 
 #include <framegen/nvngx/Nvngx_FG.h>
+#include <framegen/live/LiveSwitch.h>
 #include <framegen/nvngx/NvngxReprojection_Dx12.h>
 #include <framegen/overlap/FGOverlapCore_Dx12.h>
 #include <framegen/overlap/FGOverlapPacer.h>
@@ -5327,6 +5328,37 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         ImGui::InsertNotification(notification);
     };
 
+    // What a live switch does with an entry, on top of its own tooltip
+    if (LiveSwitch::Owns((HWND) nullptr))
+    {
+        const auto wantedOutput = config->FGOutput.value_or_default();
+        const auto wantedInput = config->FGInput.value_or_default();
+
+        for (auto& option : inputOptions)
+        {
+            if (option.disabled)
+                continue;
+
+            const bool live = LiveSwitch::CanSwitch(option.value, wantedOutput);
+            option.tooltip += option.tooltip.empty() ? "" : "\n\n";
+            option.tooltip += live ? "Applies immediately" : "Needs a restart";
+
+            // The game's contexts from before the switch aren't ours
+            if (live && option.value == FGInput::FSRFG && state.activeFgInput != FGInput::FSRFG)
+                option.tooltip += "\nTurn the game's FSR FG off and on again after picking it";
+        }
+
+        for (auto& option : outputOptions)
+        {
+            if (option.disabled)
+                continue;
+
+            option.tooltip += option.tooltip.empty() ? "" : "\n\n";
+            option.tooltip +=
+                LiveSwitch::CanSwitch(wantedInput, option.value) ? "Applies immediately" : "Needs a restart";
+        }
+    }
+
     SectionTitle("Frame Generation");
     ShowTooltip("Which copium do you choose?");
 
@@ -5423,15 +5455,45 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
         (state.activeFgNvngx != config->FGNvngxReplacement.value_or_default() ||
          (state.activeFgNvngx == FGNvngxReplacement::Custom && !isActiveCustomFg(state.activeFgNvngxCustom)));
 
-    state.fgSettingsChanged =
-        PluginOutput::RouteChanged(state.activeFgInput, state.activeFgOutput, state.pluginWithoutFg,
-                                   config->FGInput.value_or_default(), config->FGOutput.value_or_default()) ||
-        nvngxFgChanged || _stricmp(state.activeFsrFgProvider.c_str(), config->FSRFGProvider.value_or("").c_str()) != 0;
+    // The FG input and output apply live where they can, whatever changed them
+    const auto wantedInput = config->FGInput.value_or_default();
+    const auto wantedOutput = config->FGOutput.value_or_default();
+    const bool liveSwapChain = LiveSwitch::Owns((HWND) nullptr);
+    bool routeChanged = false;
+
+    if (LiveSwitch::Enabled())
+    {
+        if (!LiveSwitch::IsActive(wantedInput, wantedOutput))
+        {
+            routeChanged = !LiveSwitch::CanSwitch(wantedInput, wantedOutput);
+
+            if (!routeChanged && !LiveSwitch::Pending())
+                LiveSwitch::Request(wantedInput, wantedOutput);
+        }
+    }
+    else
+    {
+        routeChanged = PluginOutput::RouteChanged(state.activeFgInput, state.activeFgOutput, state.pluginWithoutFg,
+                                                  wantedInput, wantedOutput);
+    }
+
+    // The live swapchain is made again for another provider
+    const bool fsrProviderChanged =
+        !liveSwapChain &&
+        _stricmp(state.activeFsrFgProvider.c_str(), config->FSRFGProvider.value_or("").c_str()) != 0;
+
+    state.fgSettingsChanged = routeChanged || nvngxFgChanged || fsrProviderChanged;
 
     if (state.fgSettingsChanged)
     {
         ImGui::Spacing();
         ImGui::TextColored(StatusError(), "Save Settings and restart to apply the changes");
+        ImGui::Spacing();
+    }
+    else if (LiveSwitch::Pending())
+    {
+        ImGui::Spacing();
+        ImGui::TextColored(StatusWarn(), "Switching FG, the game can freeze for a moment...");
         ImGui::Spacing();
     }
 
@@ -6176,9 +6238,11 @@ void MenuCommon::RenderFrameGenerationRuntimeSettings(RenderMenuContext& ctx)
             config->FGXeFGDebugView.reset();
         }
 
-        const bool restartNeeded = config->FGXeFGDepthInverted.value_or_default() != fgOutput->IsInvertedDepth() ||
-                                   config->FGXeFGJitteredMV.value_or_default() != fgOutput->IsJitteredMVs() ||
-                                   config->FGXeFGHighResMV.value_or_default() == fgOutput->IsLowResMV();
+        // The live swapchain is made again with them
+        const bool restartNeeded = !LiveSwitch::Owns((HWND) nullptr) &&
+                                   (config->FGXeFGDepthInverted.value_or_default() != fgOutput->IsInvertedDepth() ||
+                                    config->FGXeFGJitteredMV.value_or_default() != fgOutput->IsJitteredMVs() ||
+                                    config->FGXeFGHighResMV.value_or_default() == fgOutput->IsLowResMV());
 
         bool cantActivate = false;
         if (restartNeeded)
@@ -7120,7 +7184,15 @@ void MenuCommon::RenderFrameGenerationRuntimeSettings(RenderMenuContext& ctx)
             const bool dx11HudfixTracking = state.swapchainInteropApi == SwapchainInteropApi::Dx11wDx12;
             const bool hudfixTrackingSupported =
                 !Config::Instance()->FGDisableHUDFix.value_or_default() &&
-                (state.swapchainInteropApi == SwapchainInteropApi::None || dx11HudfixTracking);
+                (dx11HudfixTracking ||
+                 (state.swapchainInteropApi == SwapchainInteropApi::None && LiveSwitch::TracksHudless()));
+
+            // Its tracking follows the game's resources from the start
+            if (!hudfixTrackingSupported && !Config::Instance()->FGDisableHUDFix.value_or_default() &&
+                LiveSwitch::Enabled())
+            {
+                ImGui::TextWrapped("HUDFix needs a start with OptiFG as the FG Input, or with HUDFix=true in the ini");
+            }
 
             if (hudfixTrackingSupported)
             {
@@ -8142,7 +8214,9 @@ void MenuCommon::RenderLowLatencySettings(RenderMenuContext& ctx)
     if (InputCommon::xefg_output_change_pending())
     {
         ImGui::PushStyleColor(ImGuiCol_Text, StatusWarn());
-        ImGui::TextWrapped("Save Settings and restart the game: XeFG keeps the low latency output it started with");
+        ImGui::TextWrapped(LiveSwitch::Owns((HWND) nullptr)
+                               ? "XeFG starts again with the new low latency output..."
+                               : "Save Settings and restart the game: XeFG keeps the low latency output it started with");
         ImGui::PopStyleColor();
     }
 
@@ -12344,6 +12418,22 @@ bool MenuCommon::RenderMenu()
     {
         // Done, the picked provider is the one in use
         nvngxPickSnapshot.reset();
+    }
+
+    // The same for a live FG input or output switch
+    FGInput rollbackInput;
+    FGOutput rollbackOutput;
+    std::string rollbackReason;
+
+    if (LiveSwitch::TakeRollback(&rollbackInput, &rollbackOutput, &rollbackReason))
+    {
+        ctx.config->FGInput = rollbackInput;
+        ctx.config->FGOutput = rollbackOutput;
+
+        ImGuiToast notification { ImGuiToastType::Warning, 10000 };
+        notification.setTitle("Frame Generation");
+        notification.setContent("Can't switch: %s.", rollbackReason.c_str());
+        ImGui::InsertNotification(notification);
     }
 
     // 1) Collect timing and input state before any ImGui drawing.

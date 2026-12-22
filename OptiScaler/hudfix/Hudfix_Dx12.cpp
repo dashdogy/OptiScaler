@@ -506,6 +506,9 @@ bool Hudfix_Dx12::IsResourceCheckActive()
         return false;
     }
 
+    if (State::Instance().activeFgInput != FGInput::Upscaler)
+        return false;
+
     if (State::Instance().currentFeature == nullptr || State::Instance().currentFG == nullptr)
     {
         // LOG_TRACK("State::Instance().currentFeature == nullptr || State::Instance().currentFG == nullptr");
