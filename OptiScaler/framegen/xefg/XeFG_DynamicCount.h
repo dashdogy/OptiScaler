@@ -389,9 +389,12 @@ class XeFG_DynamicCount
         const bool tryDown = canDown && (capTest || hidden || worthTry || lower >= needed * tryShare);
 
         // Held at a cap the game's waits don't show (its own XeLL or AntiLag 2 sleep, a driver cap): try a step less
-        // now and then, as the cap controller does
+        // now and then, as the cap controller does. V-Sync's wait can show only in part, which keeps the expected rate
+        // under the bar for good (most of all when rounding up): at the refresh rate try whatever the waits show, but
+        // not down to 1X, which drops far below it
         const bool heldAtCap = atCap(target) || atCap(s.limitFps) || atCap(s.refreshFps);
-        const bool capProbe = canDown && heldAtCap && waitShare < kUnseenWaitShare && sinceChange >= kCapProbeMs;
+        const bool waitsUnsure = waitShare < kUnseenWaitShare || (!toOff && atCap(s.refreshFps));
+        const bool capProbe = canDown && heldAtCap && waitsUnsure && sinceChange >= kCapProbeMs;
 
         if (Held(_tryHold, (tryDown || capProbe) && !knownBad, nowMs) >= std::min(down.backoffMs, kTryHoldMs) &&
             sinceChange >= down.backoffMs)
