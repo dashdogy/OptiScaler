@@ -531,15 +531,16 @@ bool ResTrack_Dx12::IsHudFixActive()
     if (State::Instance().activeFgInput != FGInput::Upscaler)
         return false;
 
-    if (State::Instance().currentFG == nullptr || State::Instance().currentFeature == nullptr ||
-        State::Instance().fgChanged)
+    auto fg = State::Instance().currentFG;
+
+    if (fg == nullptr || State::Instance().currentFeature == nullptr || State::Instance().fgChanged)
     {
         LOG_TRACK("State::Instance().currentFG == nullptr || State::Instance().currentFeature == nullptr || "
                   "State::Instance().fgChanged");
         return false;
     }
 
-    if (!State::Instance().currentFG->IsActive())
+    if (!fg->IsActive())
     {
         LOG_TRACK("!State::Instance().currentFG->IsActive()");
         return false;

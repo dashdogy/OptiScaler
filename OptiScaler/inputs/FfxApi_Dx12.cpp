@@ -365,10 +365,9 @@ ffxReturnCode_t ffxDestroyContext_Dx12(ffxContext* context, const ffxAllocationC
     if (upscalerContext && !Config::Instance()->EnableHotSwapping.value_or_default())
         return FFX_API_RETURN_OK;
 
-    if (State::Instance().currentFG != nullptr)
+    if (auto fg = State::Instance().currentFG; fg != nullptr)
         LOG_DEBUG("context: {:X}, SwapchainContext: {:X}, FGContext: {:X}", (size_t) *context,
-                  (size_t) State::Instance().currentFG->SwapchainContext(),
-                  (size_t) State::Instance().currentFG->FrameGenerationContext());
+                  (size_t) fg->SwapchainContext(), (size_t) fg->FrameGenerationContext());
 
     // Destroy real upscaler context
     if (!State::Instance().isShuttingDown && upscalerContext &&

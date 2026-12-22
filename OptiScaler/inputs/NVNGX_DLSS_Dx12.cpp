@@ -372,12 +372,13 @@ NVSDK_NGX_API NVSDK_NGX_Result NVSDK_NGX_D3D12_Shutdown(void)
     }
 
     // Disabled to prevent crash
-    if (State::Instance().currentFG != nullptr && State::Instance().activeFgInput == FGInput::Upscaler)
+    if (auto fg = State::Instance().currentFG;
+        fg != nullptr && State::Instance().activeFgInput == FGInput::Upscaler)
     {
         if (State::Instance().isShuttingDown)
-            State::Instance().currentFG->Shutdown();
+            fg->Shutdown();
         else
-            State::Instance().currentFG->DestroyFGContext();
+            fg->DestroyFGContext();
 
         State::Instance().clearCapturedHudlesses = true;
     }
@@ -824,10 +825,11 @@ NVSDK_NGX_API NVSDK_NGX_Result NVSDK_NGX_D3D12_ReleaseFeature(NVSDK_NGX_Handle* 
     auto handleId = InHandle->Id;
 
     // Clean up framegen
-    if (State::Instance().currentFG != nullptr && State::Instance().activeFgInput == FGInput::Upscaler)
+    if (auto fg = State::Instance().currentFG;
+        fg != nullptr && State::Instance().activeFgInput == FGInput::Upscaler)
     {
         State::Instance().fgChanged = true;
-        State::Instance().currentFG->DestroyFGContext();
+        fg->DestroyFGContext();
         State::Instance().clearCapturedHudlesses = true;
         UpscalerInputsDx12::Reset();
     }

@@ -1230,6 +1230,9 @@ bool FGHooks::ReleaseLiveInner(IDXGISwapChain4* swapchain, bool tracked)
     if (!libraryHolds && (!hasContext || !isGone()))
         swapchain->Release();
 
+    // The feature stays for the session, its swapchain doesn't
+    fg->ForgetSwapchain(swapchain);
+
     if (!isGone())
         LOG_ERROR("{}'s swapchain is still on the window", fg->Name());
 
