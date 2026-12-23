@@ -38,6 +38,9 @@ constexpr int PresentsUntilRebuild = 60;
 constexpr int CreationTries = 5;
 constexpr DWORD CreationRetryMs = 50;
 
+// Presents a newly picked input has to bring the output to life before the user hears that nothing comes from the game
+constexpr int PresentsUntilQuiet = 300;
+
 // With nothing to present with the switch back is tried again after this many presents
 constexpr int PresentsBetweenRecoveries = 120;
 
@@ -80,6 +83,7 @@ int presentsLeft = 0;
 bool wasGenerating = false;
 int differentPresents = 0;
 int recoveryPresents = 0;
+int quietPresents = -1; // Not counting
 std::string rebuiltFor;
 
 const char* OutputName(FGOutput output)
@@ -264,6 +268,7 @@ void SwitchInput(bool dx11)
     StartInput(target.input, dx11);
     holding = false;
     StartOutput();
+    quietPresents = 0;
     Finish(true);
 }
 
@@ -318,17 +323,62 @@ void SwitchOutput(LiveSwapChain& swapChain)
     if (usable)
         StartOutput();
 
+    if (state.activeFgInput != oldInput)
+        quietPresents = 0;
+
     LOG_INFO("FG output is {}, {:.0f} ms", OutputName(state.activeFgOutput), Util::MillisecondsNow() - started);
 
     Finish(done, done ? std::string() : std::format("{} couldn't start", OutputName(target.output)));
 }
 
-// For the test harness, there's no menu to click in: OPTISCALER_LIVE_SWITCH_CYCLE="240 xefg fsrfg dlssg nofg" asks for
-// the next output every 240 presents
+// Inputs only bring frames while the game uses what they follow, the menu can't tell what a game has
+void WatchInput()
+{
+    auto& state = State::Instance();
+    auto fg = state.currentFG;
+
+    if (quietPresents < 0 || fg == nullptr || state.pluginWithoutFg || !Config::Instance()->IsFGEnabled())
+        return;
+
+    if (fg->IsActive())
+    {
+        quietPresents = -1;
+        return;
+    }
+
+    if (++quietPresents < PresentsUntilQuiet)
+        return;
+
+    quietPresents = -1;
+    LOG_WARN("No frames from FG input {}", magic_enum::enum_name(state.activeFgInput));
+
+    switch (state.activeFgInput)
+    {
+    case FGInput::Upscaler:
+        Notify(ImGuiToastType::Warning, "OptiFG gets no frames from the game.\nTurn its DLSS, FSR or XeSS on.");
+        break;
+
+    case FGInput::DLSSG:
+        Notify(ImGuiToastType::Warning, "The game sends no DLSS Frame Generation.\n"
+                                        "Turn it on in the game, or pick another FG input.");
+        break;
+
+    case FGInput::FSRFG:
+        Notify(ImGuiToastType::Warning, "The game sends no FSR 3.1 Frame Generation.\n"
+                                        "Turn it on in the game, or pick another FG input.");
+        break;
+
+    default:
+        break;
+    }
+}
+
+// For the test harness, there's no menu to click in: OPTISCALER_LIVE_SWITCH_CYCLE="240 xefg fsrfg dlssg:xefg nofg"
+// asks for the next output every 240 presents, or for an input and an output
 void TestCycle()
 {
     static int interval = 0;
-    static std::vector<FGOutput> outputs;
+    static std::vector<std::pair<std::optional<FGInput>, FGOutput>> outputs;
     static size_t next = 0;
     static int presents = 0;
     static const bool wanted = []()
@@ -344,8 +394,16 @@ void TestCycle()
 
         while (words >> name)
         {
+            std::optional<FGInput> input;
+
+            if (const auto colon = name.find(':'); colon != std::string::npos)
+            {
+                input = magic_enum::enum_cast<FGInput>(name.substr(0, colon), magic_enum::case_insensitive);
+                name = name.substr(colon + 1);
+            }
+
             if (auto output = magic_enum::enum_cast<FGOutput>(name, magic_enum::case_insensitive); output.has_value())
-                outputs.push_back(output.value());
+                outputs.emplace_back(input, output.value());
         }
 
         LOG_WARN("Live switch test: {} outputs, every {} presents", outputs.size(), interval);
@@ -356,9 +414,13 @@ void TestCycle()
         return;
 
     presents = 0;
-    const auto output = outputs[next++ % outputs.size()];
+    const auto [wantedInput, output] = outputs[next++ % outputs.size()];
+    const auto input = wantedInput.value_or(pickedInput.load());
+
+    // The menu asks for what the config says
+    Config::Instance()->FGInput.set_volatile_value(input);
     Config::Instance()->FGOutput.set_volatile_value(output);
-    LiveSwitch::Request(pickedInput, output);
+    LiveSwitch::Request(input, output);
 }
 
 // Settings XeFG only takes when its swapchain is made, and the ones of another FFX FG provider
@@ -744,6 +806,7 @@ void LiveSwitch::AfterPresent(LiveSwapChain* swapChain)
     }
 
     RebuildWhenNeeded(*swapChain);
+    WatchInput();
     TestCycle();
 
     if (!pending)

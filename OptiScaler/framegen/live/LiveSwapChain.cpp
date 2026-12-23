@@ -37,6 +37,9 @@ D3D12_RESOURCE_BARRIER Transition(ID3D12Resource* resource, D3D12_RESOURCE_STATE
 }
 
 // DXGI lets games view these buffers as sRGB, a resource of the plain format only with fully typed casting
+// Neither can change after the creation
+constexpr UINT CreationFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING | DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+
 bool NeedsSrgbCasting(DXGI_FORMAT format)
 {
     return format == DXGI_FORMAT_R8G8B8A8_UNORM || format == DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -445,7 +448,7 @@ bool LiveSwapChain::ReleaseInner()
     auto inner = _inner;
     _inner = nullptr;
 
-    if (FGHooks::ReleaseLiveInner(inner, !_dx11))
+    if (FGHooks::ReleaseLiveInner(inner, _hwnd))
         return true;
 
     // The FG library kept it, it's still the window's swapchain
@@ -552,12 +555,8 @@ bool LiveSwapChain::Reuse(const Setup& setup)
     if (!lock.Held())
         return false;
 
-    // Neither can change after the creation
-    constexpr UINT fixedFlags =
-        DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING | DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-
     if (_inner == nullptr || _queue.Get() != setup.queue ||
-        (setup.desc.Flags & fixedFlags) != (_desc.Flags & fixedFlags) ||
+        (setup.desc.Flags & CreationFlags) != (_desc.Flags & CreationFlags) ||
         setup.desc.BufferUsage != _desc.BufferUsage)
     {
         return false;
@@ -657,6 +656,10 @@ HRESULT LiveSwapChain::Resize(UINT count, UINT width, UINT height, DXGI_FORMAT f
 
     if (_inner == nullptr)
         return DXGI_ERROR_INVALID_CALL;
+
+    // Games can leave out one that was added to their swapchain at creation. DXGI refuses that, and later swapchains
+    // are made with these flags too.
+    flags = (flags & ~CreationFlags) | (_desc.Flags & CreationFlags);
 
     if (!WaitForCopies())
         LOG_WARN("The GPU still works on the last frames");

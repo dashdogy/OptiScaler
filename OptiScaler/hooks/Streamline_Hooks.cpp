@@ -1494,7 +1494,10 @@ sl::Result StreamlineHooks::hkslSetConstants(const sl::Constants& values, const 
     std::scoped_lock lock(setConstantsMutex);
     LOG_TRACE("called with frameIndex: {}, viewport: {}", (unsigned int) frame, (unsigned int) viewport);
 
-    State::Instance().slFGInputs.setConstants(values, (uint32_t) frame);
+    // The game keeps sending them after a live switch to another input. Both would drive the FG output then, each with
+    // its own depth and motion vector flags, and it would be made again for every change.
+    if (State::Instance().activeFgInput == FGInput::DLSSG)
+        State::Instance().slFGInputs.setConstants(values, (uint32_t) frame);
 
     // Without an FG output nothing takes the frame's camera, the reprojection over the Nvngx FG providers finds it
     // again by its values when Streamline evaluates the frame. Published here it is there before the frames in front of

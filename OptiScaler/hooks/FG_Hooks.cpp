@@ -1181,26 +1181,28 @@ IDXGISwapChain1* FGHooks::CreateLiveInner(FGOutput output, IDXGIFactory* factory
     return swapchain;
 }
 
-bool FGHooks::ReleaseLiveInner(IDXGISwapChain4* swapchain, bool tracked)
+bool FGHooks::ReleaseLiveInner(IDXGISwapChain4* swapchain, HWND hwnd)
 {
     auto& state = State::Instance();
     auto fg = state.currentFG;
-    auto wrapper = tracked ? state.currentWrappedSwapchain : nullptr;
 
-    // Our wrapper of the real swapchain clears its entry in State when the last reference is gone
-    auto isGone = [&]() { return wrapper == nullptr || state.currentWrappedSwapchain != wrapper; };
+    // Something else can still hold our wrapper of the real swapchain. Its last release would come while the next
+    // output starts, and until then the window isn't free for it.
+    auto freeWindow = [&]()
+    {
+        if (WrappedIDXGISwapChain4::RetireAll(hwnd) > 0 && state.currentSwapchain == (IDXGISwapChain*) swapchain)
+            state.currentSwapchain = nullptr;
+    };
 
     if (fg == nullptr || state.currentFGSwapchain != (IDXGISwapChain*) swapchain)
     {
-        const auto refs = swapchain->Release();
+        swapchain->Release();
 
         if (state.currentSwapchain == (IDXGISwapChain*) swapchain)
             state.currentSwapchain = nullptr;
 
-        if (refs != 0)
-            LOG_WARN("The plain swapchain still has {} references", refs);
-
-        return refs == 0;
+        freeWindow();
+        return true;
     }
 
     fg->Disable();
@@ -1208,12 +1210,11 @@ bool FGHooks::ReleaseLiveInner(IDXGISwapChain4* swapchain, bool tracked)
     // Streamline frees it with our reference
     if (fg->SwapchainFreedOnLastRelease())
     {
-        const auto refs = FreeOnLastRelease(swapchain, 1);
+        if (const auto refs = FreeOnLastRelease(swapchain, 1); refs != 0)
+            LOG_WARN("{}'s swapchain still has {} references", fg->Name(), refs);
 
-        if (refs != 0 || !isGone())
-            LOG_WARN("{}'s swapchain still has {} references, window free: {}", fg->Name(), refs, isGone());
-
-        return refs == 0 || isGone();
+        freeWindow();
+        return true;
     }
 
     fg->WaitForPresents();
@@ -1223,7 +1224,10 @@ bool FGHooks::ReleaseLiveInner(IDXGISwapChain4* swapchain, bool tracked)
     const bool libraryHolds = swapchain->Release() > 1;
 
     if (libraryHolds)
-        swapchain->Release();
+    {
+        const auto refs = swapchain->Release();
+        LOG_DEBUG("{}'s swapchain has {} references besides ours", fg->Name(), refs);
+    }
 
     const bool hasContext = fg->SwapchainContext() != nullptr;
     ReleaseFGSwapchain(swapchain, FGSwapchainRelease::Unusable);
@@ -1238,16 +1242,15 @@ bool FGHooks::ReleaseLiveInner(IDXGISwapChain4* swapchain, bool tracked)
         return false;
     }
 
-    // Without references of the library's own it either took ours with the context, or it's up to us
-    if (!libraryHolds && (!hasContext || !isGone()))
+    // Without references of its own the library took ours with the context, the swapchain can't be touched anymore
+    // then. It's up to us where there's no context, and for Flip Meter's.
+    if (!libraryHolds && (!hasContext || dynamic_cast<FlipMeterFG_Dx12*>(fg) != nullptr))
         swapchain->Release();
 
     // The feature stays for the session, its swapchain doesn't
     fg->ForgetSwapchain(swapchain);
 
-    if (!isGone())
-        LOG_ERROR("{}'s swapchain is still on the window", fg->Name());
-
+    freeWindow();
     return true;
 }
 

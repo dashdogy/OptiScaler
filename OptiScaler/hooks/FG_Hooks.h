@@ -50,9 +50,9 @@ class FGHooks
                                             HWND hwnd, DXGI_SWAP_CHAIN_DESC1 desc,
                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreenDesc);
 
-    // Takes the caller's only reference. False: the window's swapchain is still there. When the FG library kept it, it's
-    // still State's current one and the caller still has its reference.
-    static bool ReleaseLiveInner(IDXGISwapChain4* swapchain, bool tracked);
+    // Takes the caller's only reference and frees the window. False: the FG library kept the swapchain, it's still
+    // State's current one and the caller still has its reference.
+    static bool ReleaseLiveInner(IDXGISwapChain4* swapchain, HWND hwnd);
 
     static HRESULT LivePresent(IDXGISwapChain4* swapchain, UINT SyncInterval, UINT Flags,
                                const DXGI_PRESENT_PARAMETERS* pPresentParameters);
