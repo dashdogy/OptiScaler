@@ -1021,7 +1021,19 @@ bool FGHooks::OutputReady(FGOutput output)
         return XeFGProxy::InitXeFG();
 
     case FGOutput::DLSSG:
+    {
+        // NVIDIA's own needs the NGX runtime, it's off without DLSS (no nvngx_dlss.dll, no RTX GPU)
+        const auto provider =
+            Nvngx_FG::Started() ? Nvngx_FG::ActiveType() : Config::Instance()->FGNvngxReplacement.value_or_default();
+
+        if (provider == FGNvngxReplacement::None && !Config::Instance()->DLSSEnabled.value_or_default())
+        {
+            LOG_ERROR("DLSSG needs DLSS, which is off");
+            return false;
+        }
+
         return StreamlineProxy::LoadStreamline();
+    }
 
     default:
         return false;

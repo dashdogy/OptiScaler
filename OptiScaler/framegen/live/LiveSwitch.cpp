@@ -784,6 +784,15 @@ void LiveSwitch::AfterPresent(LiveSwapChain* swapChain)
         return;
     }
 
+    // Before anything is stopped for it
+    if (!sameOutput && !FGHooks::OutputReady(physical.output))
+    {
+        LOG_ERROR("FG output {} can't be loaded, staying on {}", OutputName(physical.output),
+                  OutputName(state.activeFgOutput));
+        Finish(false, std::format("{} can't be loaded, files it needs are missing", OutputName(physical.output)));
+        return;
+    }
+
     wasGenerating = Config::Instance()->IsFGEnabled();
     holding = true;
 

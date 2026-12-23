@@ -129,6 +129,12 @@ NVSDK_NGX_API NVSDK_NGX_Result NVSDK_NGX_D3D12_Init_Ext(unsigned long long InApp
     if (State::Instance().nvngxDx12Inited && InDevice == D3D12Device && !_d3d12DeviceDestroyed)
     {
         LOG_WARN("NVNGX already inited");
+
+        // A live switch to DLSSG comes after the game's own init, its provider needs one too
+        if (LiveSwitch::Enabled() && Nvngx_FG::Managed())
+            Nvngx_FG::D3D12_Init_Ext(InApplicationId, InApplicationDataPath, NVNGXProxy::NgxDevice(InDevice),
+                                     InSDKVersion, &localFeatureInfo);
+
         return NVSDK_NGX_Result_Success;
     }
 
