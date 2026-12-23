@@ -1874,6 +1874,31 @@ static HRESULT hkCreatePlacedResource(ID3D12Device* device, ID3D12Heap* pHeap, U
                                   ppvResource);
 }
 
+// XeSS and XeFG aren't the direct caller when their device is ReShade's proxy, that one makes the call for them
+static bool IsCalledByXe(void* returnAddress)
+{
+    const HMODULE modules[] = {
+        XeFGProxy::Module(),
+        XeSSProxy::Module(),
+        // The game's own XeFG too, Opti's copy is only loaded when used
+        KernelBaseProxy::GetModuleHandleW_()(L"libxess_fg.dll"),
+    };
+
+    auto isXe = [&](void* address)
+    {
+        auto module = Util::GetCallerModule(address);
+        return module != nullptr && std::ranges::find(modules, module) != std::end(modules);
+    };
+
+    if (isXe(returnAddress))
+        return true;
+
+    void* frames[10] {};
+    const auto count = RtlCaptureStackBackTrace(1, (DWORD) std::size(frames), frames, nullptr);
+
+    return std::any_of(frames, frames + count, isXe);
+}
+
 VALIDATE_HOOK(hkSetResidencyPriority, PFN_SetResidencyPriority)
 static HRESULT hkSetResidencyPriority(ID3D12Device1* This, UINT NumObjects, ID3D12Pageable* const* ppObjects,
                                       const D3D12_RESIDENCY_PRIORITY* pPriorities)
@@ -1884,16 +1909,16 @@ static HRESULT hkSetResidencyPriority(ID3D12Device1* This, UINT NumObjects, ID3D
     // This hack allows them to work without the priority being actually set
     if (FAILED(result))
     {
-        auto callerModule = Util::GetCallerModule(_ReturnAddress());
-        auto xefgModule = XeFGProxy::Module();
-        auto xessModule = XeSSProxy::Module();
-
-        // The game's own XeFG too, Opti's copy is only loaded when used
-        if (callerModule == xefgModule || callerModule == xessModule ||
-            callerModule == KernelBaseProxy::GetModuleHandleW_()(L"libxess_fg.dll"))
+        if (IsCalledByXe(_ReturnAddress()))
         {
-            LOG_WARN("SetResidencyPriority failed, faking success for xess/xefg");
+            LOG_WARN("SetResidencyPriority failed: {:X}, faking success for xess/xefg, caller: {}", (UINT) result,
+                     Util::WhoIsTheCaller(_ReturnAddress()));
             result = S_OK;
+        }
+        else if (static std::atomic<bool> logged = false; !logged.exchange(true))
+        {
+            LOG_WARN("SetResidencyPriority failed: {:X}, caller: {}", (UINT) result,
+                     Util::WhoIsTheCaller(_ReturnAddress()));
         }
     }
 
@@ -2372,11 +2397,9 @@ static void HookToDevice(ID3D12Device* InDevice)
     o_CreateCommittedResource = (PFN_CreateCommittedResource) pVTable[27];
     o_CreatePlacedResource = (PFN_CreatePlacedResource) pVTable[29];
 
+    // Behind ReShade's proxy, XeSS and XeFG can have either device and the proxy calls this one
     ID3D12Device1* device12_1 = nullptr;
-    if (realDevice)
-        realDevice->QueryInterface(IID_PPV_ARGS(&device12_1));
-    else
-        InDevice->QueryInterface(IID_PPV_ARGS(&device12_1));
+    Util::WithoutReShade(realDevice != nullptr ? realDevice : InDevice)->QueryInterface(IID_PPV_ARGS(&device12_1));
 
     if (device12_1 /*&& isAMD*/)
     {
