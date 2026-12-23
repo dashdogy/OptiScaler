@@ -19,6 +19,7 @@
 
 #include <ankerl/unordered_dense.h>
 #include <imgui/ImGuiNotify.hpp>
+#include <misc/FeatureInUse.h>
 #include <misc/IdentifyGpu.h>
 
 static ID3D11Device* D3D11Device = nullptr;
@@ -645,6 +646,8 @@ NVSDK_NGX_API NVSDK_NGX_Result NVSDK_NGX_D3D11_ReleaseFeature(NVSDK_NGX_Handle* 
 
         if (deviceContext == State::Instance().currentFeature)
             State::Instance().currentFeature = nullptr;
+
+        FeatureInUse::WaitUntilUnused();
 
         Dx11Contexts[handleId].feature.reset();
         auto it = std::find_if(Dx11Contexts.begin(), Dx11Contexts.end(),
