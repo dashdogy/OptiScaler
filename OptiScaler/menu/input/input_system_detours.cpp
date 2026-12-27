@@ -491,7 +491,9 @@ bool InstallHooks()
 
     if (!positionHooks)
     {
+        // Both are the same function on current Windows, so leaving one out would still replace the overlay's jump
         SkipOverlayHook(o_SetCursorPos, "NtUserSetCursorPos");
+        SkipOverlayHook(o_SetPhysicalCursorPos, "NtUserSetCursorPos");
 
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
