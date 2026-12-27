@@ -1809,7 +1809,8 @@ class CommandBufferStateTracker
 
     static CachedEntry& CacheSlot(VkCommandBuffer cmd)
     {
-        static constinit thread_local std::array<CachedEntry, 4> cache {};
+        // Not constinit: the 14.38 and 14.39 compilers refuse it here (C2127). The initializer is constant either way
+        static thread_local std::array<CachedEntry, 4> cache {};
         const auto address = reinterpret_cast<size_t>(cmd);
         return cache[((address >> 4) ^ (address >> 10)) % cache.size()];
     }
