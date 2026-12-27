@@ -102,9 +102,12 @@ bool Config::Reload(std::filesystem::path iniPath)
             CustomFGInput.set_from_config(readString("FrameGen", "CustomFGInput"));
             FGOutput.set_from_config(readString("FrameGen", "FGOutput").transform(CodeToEnum<enum FGOutput>));
 
-            const bool canUseNvngxReplacement = FGInput.value_or_default() == FGInput::NvngxFG ||
-                                                FGOutput.value_or_default() == FGOutput::DLSSG ||
-                                                FGOutput.value_or_default() == FGOutput::FlipMeter;
+            FGLiveSwitching.set_from_config(readBool("FrameGen", "LiveSwitching"));
+
+            // With live switching the DLSSG output can still be picked later
+            const bool canUseNvngxReplacement =
+                FGInput.value_or_default() == FGInput::NvngxFG || FGOutput.value_or_default() == FGOutput::DLSSG ||
+                FGOutput.value_or_default() == FGOutput::FlipMeter || FGLiveSwitching.value_or_default();
 
             if (auto FGNvngxReplacementString = readString("FrameGen", "FGNvngxReplacement");
                 canUseNvngxReplacement && FGNvngxReplacementString.has_value())
@@ -142,7 +145,6 @@ bool Config::Reload(std::filesystem::path iniPath)
             FGHudlessValidNow.set_from_config(readBool("FrameGen", "HudlessValidNow"));
             FGOnlyAcceptFirstHudless.set_from_config(readBool("FrameGen", "OnlyAcceptFirstHudless"));
             FGPreserveSwapChain.set_from_config(readBool("FrameGen", "PreserveSwapChain"));
-            FGLiveSwitching.set_from_config(readBool("FrameGen", "LiveSwitching"));
             FGSkipResizeBuffers.set_from_config(readBool("FrameGen", "SkipResizeBuffers"));
             FGModifyBufferState.set_from_config(readBool("FrameGen", "ModifyBufferState"));
             FGModifySCIndex.set_from_config(readBool("FrameGen", "ModifySCIndex"));
