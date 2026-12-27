@@ -3274,7 +3274,7 @@ void MenuCommon::RenderPerformanceOverlay(RenderMenuContext& ctx)
                 return std::format("{} x{}", name, fakeFramesCount + 1);
             };
 
-            const FGNvngxReplacement activeNvngxFg = state.activeFgNvngx;
+            const FGNvngxReplacement activeNvngxFg = state.ShownFgNvngx();
 
             // Its frames come from the replacement, but the count is its own, not the game's DLSSG one
             if (state.activeFgOutput == FGOutput::FlipMeter)
@@ -4767,7 +4767,7 @@ static std::optional<int> FGGeneratedFrames(State& state)
     // Frames of the Nvngx replacements and DLSSG come from the game's DLSSG calls,
     // Flip Meter calls the replacement itself and has its own count
     if (state.activeFgOutput != FGOutput::FlipMeter &&
-        (state.activeFgNvngx != FGNvngxReplacement::None || state.activeFgOutput == FGOutput::DLSSG))
+        (state.ShownFgNvngx() != FGNvngxReplacement::None || state.activeFgOutput == FGOutput::DLSSG))
     {
         if (state.DlssgDetectedInterpolationCount() > 0)
             return state.DlssgDetectedInterpolationCount();
@@ -4802,7 +4802,7 @@ static void RenderFGStatus(State& state, Config* config)
     {
         // The game's DLSSG count can be above what the Nvngx replacement generates
         const int replacementMax = Nvngx_FG::getMaxFakeFramesCount();
-        const bool overReplacement = state.activeFgNvngx != FGNvngxReplacement::None &&
+        const bool overReplacement = state.ShownFgNvngx() != FGNvngxReplacement::None &&
                                      state.activeFgOutput != FGOutput::FlipMeter && *generated > replacementMax;
 
         ImGui::TextColored(*generated > 0 && !overReplacement ? StatusOk() : StatusWarn(), "ON %dx", *generated + 1);
@@ -5640,7 +5640,7 @@ void MenuCommon::RenderFrameGenerationSelection(RenderMenuContext& ctx)
     const bool outputSettings = fgOutput != nullptr && state.activeFgInput != FGInput::NoFG;
     // FSR FG output and every Nvngx replacement run the HUD cutoff
     const bool showHudCutoff =
-        nvngxInput || state.activeFgNvngx != FGNvngxReplacement::None || state.activeFgOutput == FGOutput::FSRFG;
+        nvngxInput || state.ShownFgNvngx() != FGNvngxReplacement::None || state.activeFgOutput == FGOutput::FSRFG;
 
     if (!presentOnly && (outputSettings || nvngxInput || showHudCutoff))
     {
@@ -7557,7 +7557,7 @@ void MenuCommon::RenderFrameGenerationRuntimeSettings(RenderMenuContext& ctx)
         ShowTooltip("Use height difference as offset");
     }
 
-    const FGNvngxReplacement activeNvngxFg = state.activeFgNvngx;
+    const FGNvngxReplacement activeNvngxFg = state.ShownFgNvngx();
 
     bool nvngxLoaded = false;
     if (state.swapchainApi == Vulkan)
@@ -10822,7 +10822,7 @@ void MenuCommon::RenderDetectedCard(RenderMenuContext& ctx)
 
 static std::string NvngxFgName(const State& state)
 {
-    switch (state.activeFgNvngx)
+    switch (state.ShownFgNvngx())
     {
     case FGNvngxReplacement::None:
         return "Off";
@@ -10988,7 +10988,7 @@ void MenuCommon::RenderStatusInfo(RenderMenuContext& ctx)
             else
                 pair("FG Output", "Off", true);
 
-            pair("FG Nvngx", NvngxFgName(state), state.activeFgNvngx == FGNvngxReplacement::None);
+            pair("FG Nvngx", NvngxFgName(state), state.ShownFgNvngx() == FGNvngxReplacement::None);
             pair("Ratio override", ratioOverride, ratioOverride == "Off");
             pair("Mipmap bias",
                  config->MipmapBiasOverride.has_value() ? StrFmt("%.3f", config->MipmapBiasOverride.value()) : "Off",
@@ -11368,7 +11368,7 @@ static std::vector<CompactStatus> GetCompactStatus(State& state, Config* config,
 
     // Nvngx replacements don't use currentFG, have to use the DLSSG state detected from the game.
     // Flip Meter calls the replacement itself and counts its own frames
-    if (state.activeFgNvngx != FGNvngxReplacement::None && state.activeFgOutput != FGOutput::FlipMeter)
+    if (state.ShownFgNvngx() != FGNvngxReplacement::None && state.activeFgOutput != FGOutput::FlipMeter)
     {
         const int detectedCount = state.DlssgDetectedInterpolationCount();
 
