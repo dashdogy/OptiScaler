@@ -229,4 +229,8 @@ bool ShouldBlockVirtualKey(int vk);
 bool IsExternalVirtualMouseAuthoritative();
 InputAcquisitionMode GetInputAcquisitionMode();
 
+// What to detour for a user32.dll function that only jumps to win32uName, it's below the EA overlay's hook if there's
+// one
+void* GetUser32DetourTarget(void* function, const char* win32uName);
+
 } // namespace OptiInput

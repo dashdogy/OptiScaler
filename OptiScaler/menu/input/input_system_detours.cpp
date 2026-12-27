@@ -283,7 +283,42 @@ void ResolveOptionalUser32Exports()
             KernelBaseProxy::GetProcAddress_()(user32, "SetPhysicalCursorPos"));
     }
 }
+
+template <typename Fn> void SkipOverlayHook(Fn& original, const char* win32uName)
+{
+    original = reinterpret_cast<Fn>(GetUser32DetourTarget(reinterpret_cast<void*>(original), win32uName));
+}
 } // namespace
+
+// These functions are a single jump to win32u.dll. DetourAttach follows it, so the hook is on the win32u.dll function
+// and the one in user32.dll stays as it is. If the EA overlay has put its own jump there, DetourAttach stops at that
+// one and replaces it. The overlay checks its jump on every call and when it's gone, it returns without calling the
+// original. The game gets no raw mouse input then and can't move the cursor.
+void* GetUser32DetourTarget(void* function, const char* win32uName)
+{
+    constexpr std::uint8_t jumpRel32 = 0xE9;
+
+    if (function == nullptr || *static_cast<const std::uint8_t*>(function) != jumpRel32)
+        return function;
+
+    if (KernelBaseProxy::GetModuleHandleW_()(L"IGO64.dll") == nullptr)
+        return function;
+
+    const HMODULE win32u = KernelBaseProxy::GetModuleHandleW_()(L"win32u.dll");
+    void* target = nullptr;
+
+    if (win32u != nullptr)
+        target = reinterpret_cast<void*>(KernelBaseProxy::GetProcAddress_()(win32u, win32uName));
+
+    if (target == nullptr)
+    {
+        LOG_WARN("EA overlay has hooked the user32.dll function, but win32u.dll has no {}", win32uName);
+        return function;
+    }
+
+    LOG_INFO("EA overlay has hooked the user32.dll function, using {} target:{}", win32uName, target);
+    return target;
+}
 
 bool InstallHooks()
 {
@@ -316,6 +351,8 @@ bool InstallHooks()
 
     if (!keyStateHooks)
     {
+        SkipOverlayHook(o_GetKeyboardState, "NtUserGetKeyboardState");
+
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
 
@@ -351,6 +388,8 @@ bool InstallHooks()
 
     if (!clipCursorHooks)
     {
+        SkipOverlayHook(o_ClipCursor, "NtUserClipCursor");
+
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
 
@@ -368,6 +407,8 @@ bool InstallHooks()
 
     if (!message2Hooks)
     {
+        SkipOverlayHook(o_SendInput, "NtUserSendInput");
+
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
 
@@ -411,6 +452,9 @@ bool InstallHooks()
 
     if (!rawHooks)
     {
+        SkipOverlayHook(o_GetRawInputData, "NtUserGetRawInputData");
+        SkipOverlayHook(o_RegisterRawInputDevices, "NtUserRegisterRawInputDevices");
+
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
 
@@ -447,6 +491,8 @@ bool InstallHooks()
 
     if (!positionHooks)
     {
+        SkipOverlayHook(o_SetCursorPos, "NtUserSetCursorPos");
+
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
 

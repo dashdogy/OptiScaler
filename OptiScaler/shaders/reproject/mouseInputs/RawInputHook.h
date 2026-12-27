@@ -9,6 +9,8 @@
 #include <map>
 #include <vector>
 
+#include <menu/input/input_system.h>
+
 // Typedefs for the original Windows APIs we are hooking
 typedef decltype(&GetRawInputData) PFN_GetRawInputData;
 typedef decltype(&RegisterRawInputDevices) PFN_RegisterRawInputDevices;
@@ -68,6 +70,11 @@ class RawInputHook
         isRunning = true;
 
         ReadGameRegistration();
+
+        o_GetRawInputData = reinterpret_cast<PFN_GetRawInputData>(
+            OptiInput::GetUser32DetourTarget(reinterpret_cast<void*>(o_GetRawInputData), "NtUserGetRawInputData"));
+        o_RegisterRawInputDevices = reinterpret_cast<PFN_RegisterRawInputDevices>(OptiInput::GetUser32DetourTarget(
+            reinterpret_cast<void*>(o_RegisterRawInputDevices), "NtUserRegisterRawInputDevices"));
 
         // Start Detours hooking
         DetourRestoreAfterWith();
