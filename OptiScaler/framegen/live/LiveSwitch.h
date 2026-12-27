@@ -18,7 +18,8 @@ class LiveSwapChain;
 //   3. the new output makes its swapchain on the same window. If it can't, the old one is made again.
 //
 // What a game decides once at startup has to be ready before: Offers() says which inputs get their hooks then.
-// Not live: DLSSG via Nvngx, FSR 3.0 FG and XeFG as inputs, the flip meter output, and Vulkan games.
+// Not live: DLSSG via Nvngx, FSR 3.0 FG and XeFG as inputs, the flip meter output, and Vulkan games. A plugin input
+// only in a session that started with it.
 namespace LiveSwitch
 {
 // Once at startup, after the FG input and output were read from the config

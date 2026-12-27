@@ -417,10 +417,14 @@ void TestCycle()
     const auto [wantedInput, output] = outputs[next++ % outputs.size()];
     const auto input = wantedInput.value_or(pickedInput.load());
 
-    // The menu asks for what the config says
+    // The menu asks for what the config says, if it can be had without a restart
     Config::Instance()->FGInput.set_volatile_value(input);
     Config::Instance()->FGOutput.set_volatile_value(output);
-    LiveSwitch::Request(input, output);
+
+    if (LiveSwitch::CanSwitch(input, output))
+        LiveSwitch::Request(input, output);
+    else
+        LOG_WARN("FG {} needs a restart", Describe(input, output));
 }
 
 // Settings XeFG only takes when its swapchain is made, and the ones of another FFX FG provider
@@ -520,9 +524,10 @@ bool LiveSwitch::Offers(FGInput input)
     case FGInput::Upscaler:
     case FGInput::DLSSG:
     case FGInput::FSRFG:
-    case FGInput::Plugin:
         return true;
 
+    // A plugin reads at startup whether it's the input, one that wasn't refuses every swapchain
+    case FGInput::Plugin:
     default:
         return false;
     }
