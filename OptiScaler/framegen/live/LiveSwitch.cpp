@@ -6,6 +6,7 @@
 #include <Util.h>
 
 #include <framegen/IFGFeature_Dx12.h>
+#include <framegen/nvngx/Nvngx_Custom.h>
 #include <framegen/nvngx/Nvngx_FG.h>
 #include <hooks/FG_Hooks.h>
 #include <hudfix/Hudfix_Dx11.h>
@@ -552,6 +553,11 @@ bool LiveSwitch::CanSwitch(FGInput input, FGOutput output)
         return false;
 
     if (output == FGOutput::FlipMeter || (input == FGInput::XeFG && output == FGOutput::XeFG))
+        return false;
+
+    // dlssg-to-xefg picks XeFG's model for the whole process and leaves it that way, XeFG as the output would use it.
+    // The other providers from custom/ may do the same, there's no way to tell.
+    if (output == FGOutput::XeFG && Nvngx_Custom::RanFromFolder())
         return false;
 
     // Streamline 1's hooks are only installed for a session that starts with them
